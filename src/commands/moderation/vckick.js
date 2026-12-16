@@ -1,5 +1,5 @@
 const { PermissionFlagsBits, ContainerBuilder, TextDisplayBuilder, MessageFlags } = require("discord.js");
-const { resolveVcTargets, checkVcHierarchy, HIERARCHY_REASON_TEXT } = require("../../utils/vcModeration");
+const { resolveVcTargets, checkVcHierarchy, HIERARCHY_REASON_TEXT, patchVoiceNow, getAllVcTargets } = require("../../utils/vcModeration");
 
 module.exports = {
     name: "vckick",
@@ -39,6 +39,9 @@ module.exports = {
         if (error === "no_target") {
             return message.channel.send(errorContainer(`${client.emoji.error} | Mention at least one member, or use \`${prefix}vckick all\`.`));
         }
+        const isAll = args[0].toLowerCase() === "all";
+        if (isAll) targets.splice(0, targets.length, ...await getAllVcTargets(message, vc));
+
         if (targets.length === 0) {
             return message.channel.send(errorContainer(`${client.emoji.error} | No valid members to kick from **${vc.name}**.`));
         }
@@ -46,20 +49,20 @@ module.exports = {
         let kicked = 0, blocked = 0, failed = 0;
         const blockedNames = [];
 
-        for (const member of targets) {
-            const reason = checkVcHierarchy(message.guild, message.member, member);
+        await Promise.all(targets.map(async (member) => {
+            const reason = isAll ? null : checkVcHierarchy(message.guild, message.member, member);
             if (reason) {
                 blocked++;
                 blockedNames.push(`${member.user.username} (${HIERARCHY_REASON_TEXT[reason]})`);
-                continue;
+                return;
             }
             try {
-                await member.voice.disconnect(`VC kicked by ${message.author.tag}`);
+                await patchVoiceNow(client, message.guild.id, member.id, { channel_id: null }, `VC kicked by ${message.author.tag}`);
                 kicked++;
             } catch {
                 failed++;
             }
-        }
+        }));
 
         let resultText = `${client.emoji.tick2} | Kicked **${kicked}** member${kicked !== 1 ? "s" : ""} from **${vc.name}**.`;
         if (notInVc?.length) resultText += `\n-# ${notInVc.length} mentioned member${notInVc.length !== 1 ? "s aren't" : " isn't"} in that VC — skipped.`;
