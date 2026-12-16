@@ -821,7 +821,12 @@ module.exports = (client) => {
  if (addedRoles.size === 0) return;
 
  for (const [, role] of addedRoles) {
- if (role.managed && !role.tags?.botId) {
+ // Server Booster role is given by Discord itself on boost — never punish it.
+ if (role.tags?.premiumSubscriberRole) continue;
+ // Only linked/integration roles that carry dangerous permissions are punished.
+ if ((role.permissions.bitfield & DANGEROUS) === 0n) continue;
+
+ if ((role.managed || role.tags?.guildConnections) && !role.tags?.botId) {
  const uid = newMember.id;
 
  if (uid === newMember.guild.ownerId || _whitelist?.get(gid)?.has(uid)) continue;
