@@ -62,6 +62,52 @@ const HIERARCHY_REASON_TEXT = Object.freeze({
  higher_role: 'their highest role is **above yours**',
 });
 
+// Sends the voice change straight to Discord. discord.js queues same-route
+// requests one by one, so for bulk actions we bypass its queue: all requests
+// fire together, and only rate-limited (429) ones wait and retry.
+async function patchVoiceNow(client, guildId, userId, body, reason) {
+  const giveUpAt = Date.now() + 60_000;
+  for (;;) {
+    const res = await fetch(`https://discord.com/api/v10/guilds/${guildId}/members/${userId}`, {
+      method: 'PATCH',
+      headers: {
+        authorization: `Bot ${client.token}`,
+        'content-type': 'application/json',
+        'x-audit-log-reason': encodeURIComponent(reason),
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) return;
+    if (res.status !== 429) throw new Error(`Discord API ${res.status}`);
+    const data = await res.json().catch(() => ({}));
+    const waitMs = (data.retry_after ?? 1) * 1000 + Math.random() * 100;
+    if (Date.now() + waitMs > giveUpAt) throw new Error('Rate limited');
+    await new Promise(resolve => setTimeout(resolve, waitMs));
+  }
+}
+
+// Everyone in `vc` for an `all` command: read from voice states (so uncached
+// members aren't missed), leaving out the invoker, bot, owner and admins.
+async function getAllVcTargets(message, vc) {
+  const ids = [...message.guild.voiceStates.cache.values()]
+    .filter(s => s.channelId === vc.id && s.id !== message.author.id && s.id !== message.client.user.id)
+    .map(s => s.id);
+  const members = await Promise.all(ids.map(id =>
+    message.guild.members.cache.get(id) ?? message.guild.members.fetch(id).catch(() => null)
+  ));
+  return members.filter(
+    m => m && m.id !== message.guild.ownerId && !m.permissions.has(PermissionFlagsBits.Administrator)
+  );
+}
+
+const VOICE_BODY = Object.freeze({
+  vcmute: { mute: true },
+  vcunmute: { mute: false },
+  vcdeafen: { deaf: true },
+  vcundeafen: { deaf: false },
+});
+
 // Builds a full `;vcmute` / `;vcunmute` / `;vcdeafen` / `;vcundeafen` style
 // command module. All 4 share identical logic — only the actual voice
 // action (mute/unmute/deafen/undeafen) and wording differ.
@@ -102,20 +148,7 @@ function buildVcToggleCommand({ name, aliases, description, permission, permissi
  if (error === 'no_target') {
  return message.channel.send(errorContainer(`${client.emoji.error} | Mention at least one member, or use \`${prefix}${name} all\`.`));
  }
- // `all`: read voice states directly so members missing from the cache
- // aren't skipped, and leave out only the server owner and admins.
- if (isAll) {
-   const ids = [...message.guild.voiceStates.cache.values()]
-     .filter(s => s.channelId === vc.id && s.id !== message.author.id && s.id !== client.user.id)
-     .map(s => s.id);
-   const fetched = await Promise.all(ids.map(id =>
-     message.guild.members.cache.get(id) ?? message.guild.members.fetch(id).catch(() => null)
-   ));
-   targets.length = 0;
-   targets.push(...fetched.filter(m =>
-     m && m.id !== message.guild.ownerId && !m.permissions.has(PermissionFlagsBits.Administrator)
-   ));
- }
+      if (isAll) targets.splice(0, targets.length, ...await getAllVcTargets(message, vc));
 
  if (targets.length === 0) {
  return message.channel.send(errorContainer(`${client.emoji.error} | No valid members to ${verb} in **${vc.name}**.`));
@@ -134,7 +167,7 @@ function buildVcToggleCommand({ name, aliases, description, permission, permissi
      return;
    }
    try {
-     await setVoiceState(member, `${verbPast} by ${message.author.tag}`);
+     await patchVoiceNow(client, message.guild.id, member.id, VOICE_BODY[name], `${verbPast} by ${message.author.tag}`);
      done++;
    } catch {
      failed++;
@@ -155,4 +188,4 @@ function buildVcToggleCommand({ name, aliases, description, permission, permissi
  };
 }
 
-module.exports = { resolveVcTargets, checkVcHierarchy, HIERARCHY_REASON_TEXT, buildVcToggleCommand };
+module.exports = { patchVoiceNow, getAllVcTargets, resolveVcTargets, checkVcHierarchy, HIERARCHY_REASON_TEXT, buildVcToggleCommand };
