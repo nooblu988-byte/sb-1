@@ -221,7 +221,7 @@ const token = process.env.DISCORD_TOKEN || config.token;
 })();
 
 require("http")
- .createServer((_, res) => res.end("Alive"))
+ .createServer((req, res) => { if (!client.socialWebhook?.(req, res)) res.end("Alive"); })
  .listen(5000, "0.0.0.0");
 
 process.on("unhandledRejection", () => {});
