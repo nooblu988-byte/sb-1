@@ -208,7 +208,7 @@ client.once("clientReady", () => {
  // ═══════════════════════════════════════════════════════════════
  // 🎮 NOOBLU SECURITY BOT STATUS — KING STYLE 👑
  // ═══════════════════════════════════════════════════════════════
- client.user.setActivity(`👑 LUCY QUEEN`, { type: 3 });
+ client.user.setActivity(`👑 Type ; for commands`, { type: 3 });
  client.user.setStatus('Online');
 });
 
