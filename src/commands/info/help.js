@@ -315,7 +315,30 @@ module.exports = {
                 )
                 .addActionRowComponents((row) => row.addComponents(makeDropdown("verification")));
 
+        const buildSocialCategory = () =>
+            new ContainerBuilder()
+                .setAccentColor(0x26272F)
+                .addTextDisplayComponents(
+                    new TextDisplayBuilder().setContent("**Social Media**")
+                )
+                .addSeparatorComponents(thin())
+                .addTextDisplayComponents(
+                    new TextDisplayBuilder().setContent(
+                        `${client.emoji.arrow} \`${prefix}social add <link> #channel [everyone | here] [@role1 @role2 ...]\`\n` +
+                        `${client.emoji.arrow} \`${prefix}social list\`\n` +
+                        `${client.emoji.arrow} \`${prefix}social test <number>\`\n` +
+                        `${client.emoji.arrow} \`${prefix}social remove <number>\`\n` +
+                        `-# YouTube, Reddit and RSS feeds (Instagram, TikTok, X via an RSS link)`
+                    )
+                )
+                .addSeparatorComponents(sep())
+                .addActionRowComponents((row) =>
+                    row.addComponents(makeNavButtons(false), makeListButton(false))
+                )
+                .addActionRowComponents((row) => row.addComponents(makeDropdown("social")));
+
         const buildCategory = (cat) => {
+            if (cat.toLowerCase() === "social")       return buildSocialCategory();
             if (cat.toLowerCase() === "antinuke")     return buildAntinukeCategory();
             if (cat.toLowerCase() === "automod")      return buildAutomodCategory();
             if (cat.toLowerCase() === "logging")      return buildLoggingCategory();
