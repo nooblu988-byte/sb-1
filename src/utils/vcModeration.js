@@ -94,6 +94,7 @@ function buildVcToggleCommand({ name, aliases, description, permission, permissi
  }
 
  const { vc, targets, notInVc, error } = resolveVcTargets(message, args);
+      const isAll = args[0].toLowerCase() === 'all';
 
  if (error === 'not_in_vc') {
  return message.channel.send(errorContainer(`${client.emoji.error} | You need to be in a **voice channel** to use this command.`));
@@ -101,6 +102,21 @@ function buildVcToggleCommand({ name, aliases, description, permission, permissi
  if (error === 'no_target') {
  return message.channel.send(errorContainer(`${client.emoji.error} | Mention at least one member, or use \`${prefix}${name} all\`.`));
  }
+ // `all`: read voice states directly so members missing from the cache
+ // aren't skipped, and leave out only the server owner and admins.
+ if (isAll) {
+   const ids = [...message.guild.voiceStates.cache.values()]
+     .filter(s => s.channelId === vc.id && s.id !== message.author.id && s.id !== client.user.id)
+     .map(s => s.id);
+   const fetched = await Promise.all(ids.map(id =>
+     message.guild.members.cache.get(id) ?? message.guild.members.fetch(id).catch(() => null)
+   ));
+   targets.length = 0;
+   targets.push(...fetched.filter(m =>
+     m && m.id !== message.guild.ownerId && !m.permissions.has(PermissionFlagsBits.Administrator)
+   ));
+ }
+
  if (targets.length === 0) {
  return message.channel.send(errorContainer(`${client.emoji.error} | No valid members to ${verb} in **${vc.name}**.`));
  }
@@ -108,20 +124,23 @@ function buildVcToggleCommand({ name, aliases, description, permission, permissi
  let done = 0, blocked = 0, failed = 0;
  const blockedNames = [];
 
- for (const member of targets) {
- const reason = checkVcHierarchy(message.guild, message.member, member);
- if (reason) {
- blocked++;
- blockedNames.push(`${member.user.username} (${HIERARCHY_REASON_TEXT[reason]})`);
- continue;
- }
- try {
- await setVoiceState(member, `${verbPast} by ${message.author.tag}`);
- done++;
- } catch {
- failed++;
- }
- }
+ // All requests are sent together; discord.js handles rate limits.
+ await Promise.all(targets.map(async (member) => {
+   // Role hierarchy applies only to tagged members, not to `all`.
+   const reason = isAll ? null : checkVcHierarchy(message.guild, message.member, member);
+   if (reason) {
+     blocked++;
+     blockedNames.push(`${member.user.username} (${HIERARCHY_REASON_TEXT[reason]})`);
+     return;
+   }
+   try {
+     await setVoiceState(member, `${verbPast} by ${message.author.tag}`);
+     done++;
+   } catch {
+     failed++;
+   }
+ }));
+
 
  let resultText = `${client.emoji.tick2} | ${verbPast} **${done}** member${done !== 1 ? 's' : ''} in **${vc.name}**.`;
  if (notInVc?.length) resultText += `\n-# ${notInVc.length} mentioned member${notInVc.length !== 1 ? "s aren't" : " isn't"} in that VC — skipped.`;
