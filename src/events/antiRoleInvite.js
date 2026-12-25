@@ -1,4 +1,5 @@
 const { PermissionFlagsBits: P, Routes } = require("discord.js");
+const { addHeat } = require("../utils/heatSystem");
 
 // true = also ban people who join through a whitelisted user's / owner's link.
 const BAN_JOINER_ON_TRUSTED_INVITE = true;
@@ -63,6 +64,25 @@ module.exports = (client) => {
         const invite = entry(data);
         invitesOf(data.guild_id).set(data.code, invite);
         log(`Invite ${data.code} created by ${invite.inviterId}, roles: ${invite.roleIds.join(", ") || "none"}`);
+
+        // Beast Mode heat for just making a dangerous role invite (joins add their own).
+        const guild = client.guilds.cache.get(data.guild_id);
+        if (!guild || !client._antinukeCache?.get(guild.id)) return;
+        if (!invite.inviterId || invite.inviterId === client.user.id) return;
+        const dangerous = invite.roleIds.some((id) => {
+            const role = guild.roles.cache.get(id);
+            return role && (role.permissions.bitfield & DANGEROUS) !== 0n;
+        });
+        if (!dangerous) return;
+
+        // Not whitelisted: remove the link and ban the creator now, before anyone joins.
+        // The cached entry stays for a moment, so a joiner who slips in is still banned.
+        if (!isTrusted(guild, invite.inviterId)) {
+            client.rest.delete(Routes.invite(data.code), { reason: "Antinuke: Dangerous role invite" })
+                .catch((e) => log(`Could not delete invite ${data.code}: ${e.message}`));
+            ban(guild.id, invite.inviterId, "Antinuke: Created a dangerous role invite");
+        }
+        addHeat(client, guild, "Beast Mode: Dangerous Role Invite", invite.inviterId).catch(noop);
     });
 
     // Kept for a short while: a single-use invite is deleted the moment it is used.
@@ -100,13 +120,26 @@ module.exports = (client) => {
 
         let bad = found.filter(([, i]) => !isTrusted(guild, i.inviterId));
 
-        // Trusted and untrusted links give the same role: see which one was used.
-        if (bad.length && bad.length < found.length) {
+        // Several creators' links give the same role: see which one was used.
+        const mixed = bad.length > 0 && bad.length < found.length;
+        if (new Set(found.map(([, i]) => i.inviterId)).size > 1) {
             const fresh = await fetchInvites(guild).catch(() => null);
-            if (!fresh) return;
-            found = found.filter(([code, i]) => !fresh.has(code) || fresh.get(code).uses > i.uses);
-            for (const [code, i] of fresh) if (known.has(code)) known.get(code).uses = i.uses;
-            bad = found.filter(([, i]) => !isTrusted(guild, i.inviterId));
+            const used = fresh
+                ? found.filter(([code, i]) => !fresh.has(code) || fresh.get(code).uses > i.uses)
+                : [];
+            if (fresh) for (const [code, i] of fresh) if (known.has(code)) known.get(code).uses = i.uses;
+            if (used.length) {
+                found = used;
+                bad = found.filter(([, i]) => !isTrusted(guild, i.inviterId));
+            } else if (mixed) {
+                return log(`Could not tell which invite ${member.id} used`);
+            }
+        }
+
+        // Beast Mode heat has its own whitelist, so antinuke trust does not matter here.
+        // addHeat itself skips the server owner, heat-whitelisted users and Beast Mode off.
+        for (const id of new Set(found.map(([, i]) => i.inviterId).filter(Boolean))) {
+            if (id !== client.user.id) addHeat(client, guild, "Beast Mode: Dangerous Role Invite", id).catch(noop);
         }
 
         if (!bad.length) {
