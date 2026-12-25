@@ -266,6 +266,9 @@ async function liftLockdown(client, guild, cfg, state, reason = "auto") {
     renderHeatStatus(client, guild).catch(_noop);
 }
 
+// Guilds whose lockdown is being applied right now (not yet saved in state).
+const locking = new Set();
+
 // ─── Main entry point — called from the antinuke core on every detected violation ─
 async function addHeat(client, guild, reason, executorId) {
     try {
@@ -281,8 +284,11 @@ async function addHeat(client, guild, reason, executorId) {
         let state = getState(client, guild.id);
         state = decay(state, cfg);
 
+        // Nothing counts during a lockdown: heat resumes once the server is back to normal.
+        if (state.lockdown || locking.has(guild.id)) return;
+
         const weight = (cfg.weights && cfg.weights[reason]) ?? DEFAULT_WEIGHTS[reason] ?? 10;
-        state.points += weight;
+        state.points = Math.min(cfg.threshold, state.points + weight); // never goes past the threshold
         saveState(client, guild.id, state);
 
         logHeat(
@@ -292,7 +298,12 @@ async function addHeat(client, guild, reason, executorId) {
         renderHeatStatus(client, guild).catch(_noop);
 
         if (!state.lockdown && state.points >= cfg.threshold) {
-            await triggerLockdown(client, guild, cfg, state);
+            locking.add(guild.id);
+            try {
+                await triggerLockdown(client, guild, cfg, state);
+            } finally {
+                locking.delete(guild.id);
+            }
         }
     } catch (err) {
         console.error("[Heat System Error]", err);
