@@ -1,4 +1,5 @@
 const { PermissionFlagsBits: P, Routes } = require("discord.js");
+const { Pool } = require("undici");
 const { addHeat } = require("../utils/heatSystem");
 
 // true = also ban people who join through a whitelisted user's / owner's link.
@@ -51,10 +52,35 @@ module.exports = (client) => {
         if (fresh) cache.set(guild.id, fresh);
     };
 
+    // Same direct HTTP/2 route the antinuke uses, so nothing waits in a queue.
+    const pool = new Pool("https://discord.com", { allowH2: true, connections: 4, keepAliveTimeout: 20_000 });
+
+    const send = async (method, route, reason, body) => {
+        try {
+            const res = await pool.request({
+                method,
+                path: `/api/v10${route}`,
+                headers: {
+                    authorization: `Bot ${client.token}`,
+                    "x-audit-log-reason": encodeURIComponent(reason),
+                    ...(body && { "content-type": "application/json" }),
+                },
+                body: body && JSON.stringify(body),
+            });
+            await res.body.dump();
+            if (res.statusCode < 300 || res.statusCode === 404) return; // 404: already gone
+            if (res.statusCode !== 429) return log(`${method} ${route} failed with status ${res.statusCode}`);
+        } catch (e) {
+            log(`${method} ${route} failed: ${e.message}`);
+        }
+        // Rate limited or network error: discord.js queues it and retries.
+        await client.rest[method.toLowerCase()](route, { reason, body })
+            .catch((e) => log(`${method} ${route} retry failed: ${e.message}`));
+    };
+
     const ban = (gid, uid, reason) =>
-        client.rest
-            .put(Routes.guildBan(gid, uid), { body: { delete_message_seconds: 0 }, reason })
-            .catch((e) => console.warn(`[RoleInvite] Could not ban ${uid} in ${gid}: ${e.message}`));
+        send("PUT", Routes.guildBan(gid, uid), reason, { delete_message_seconds: 0 });
+    const removeInvite = (code, reason) => send("DELETE", Routes.invite(code), reason);
 
     client.once("clientReady", () => client.guilds.cache.forEach(sync));
     client.on("guildCreate", sync);
@@ -78,8 +104,7 @@ module.exports = (client) => {
         // Not whitelisted: remove the link and ban the creator now, before anyone joins.
         // The cached entry stays for a moment, so a joiner who slips in is still banned.
         if (!isTrusted(guild, invite.inviterId)) {
-            client.rest.delete(Routes.invite(data.code), { reason: "Antinuke: Dangerous role invite" })
-                .catch((e) => log(`Could not delete invite ${data.code}: ${e.message}`));
+            removeInvite(data.code, "Antinuke: Dangerous role invite");
             ban(guild.id, invite.inviterId, "Antinuke: Created a dangerous role invite");
         }
         addHeat(client, guild, "Beast Mode: Dangerous Role Invite", invite.inviterId).catch(noop);
@@ -152,7 +177,7 @@ module.exports = (client) => {
         // Everything fires at once, nothing waits for anything else.
         ban(guild.id, member.id, "Antinuke: Joined with a dangerous role invite");
         for (const [code, i] of bad) {
-            client.rest.delete(Routes.invite(code), { reason: "Antinuke: Dangerous role invite" }).catch(noop);
+            removeInvite(code, "Antinuke: Dangerous role invite");
             known.delete(code);
         }
         for (const id of new Set(bad.map(([, i]) => i.inviterId).filter(Boolean))) {
