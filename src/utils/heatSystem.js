@@ -45,6 +45,7 @@ const VIOLATION_TYPES = {
     linkedroleupdate: "Antinuke: Linked Role Prompt Update",
     linkedroledelete: "Antinuke: Linked Role Prompt Delete",
     autorolegrant: "Beast Mode: Dangerous/Linked Role Auto-Grant",
+    roleinvite: "Beast Mode: Dangerous Role Invite",
 };
 
 const DEFAULT_WEIGHTS = {
@@ -71,6 +72,7 @@ const DEFAULT_WEIGHTS = {
     "Antinuke: Linked Role Prompt Update": 10,
     "Antinuke: Linked Role Prompt Delete": 15,
     "Beast Mode: Dangerous/Linked Role Auto-Grant": 20,
+    "Beast Mode: Dangerous Role Invite": 20,
 };
 
 const DEFAULT_THRESHOLD = 100;
