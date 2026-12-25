@@ -1,7 +1,7 @@
 const { PermissionFlagsBits: P, Routes } = require("discord.js");
 
 // true = also ban people who join through a whitelisted user's / owner's link.
-const BAN_JOINER_ON_TRUSTED_INVITE = false;
+const BAN_JOINER_ON_TRUSTED_INVITE = true;
 
 const DANGEROUS = [
     P.Administrator, P.BanMembers, P.KickMembers, P.ModerateMembers,
