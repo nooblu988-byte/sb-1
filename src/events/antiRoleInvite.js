@@ -12,6 +12,7 @@ const DANGEROUS = [
 ].reduce((a, b) => a | b, 0n);
 
 const noop = () => {};
+const log = (text) => console.log(`[RoleInvite] ${text}`);
 
 module.exports = (client) => {
     const cache = new Map(); // guildId -> Map(code -> { inviterId, roleIds, uses })
@@ -37,7 +38,10 @@ module.exports = (client) => {
         !!client._whitelistCache?.get(guild.id)?.has(userId);
 
     const fetchInvites = async (guild) => {
-        const list = await client.rest.get(Routes.guildInvites(guild.id));
+        const list = await client.rest.get(Routes.guildInvites(guild.id)).catch((e) => {
+            log(`Cannot read invites in ${guild.id} (Manage Server needed?): ${e.message}`);
+            throw e;
+        });
         return new Map(list.map((i) => [i.code, entry(i)]));
     };
 
@@ -55,7 +59,10 @@ module.exports = (client) => {
     client.on("guildCreate", sync);
 
     client.ws.on("INVITE_CREATE", (data) => {
-        if (data.guild_id) invitesOf(data.guild_id).set(data.code, entry(data));
+        if (!data.guild_id) return;
+        const invite = entry(data);
+        invitesOf(data.guild_id).set(data.code, invite);
+        log(`Invite ${data.code} created by ${invite.inviterId}, roles: ${invite.roleIds.join(", ") || "none"}`);
     });
 
     // Kept for a short while: a single-use invite is deleted the moment it is used.
@@ -65,8 +72,9 @@ module.exports = (client) => {
 
     const check = async (member) => {
         const { guild } = member;
-        if (member.user.bot || !client._antinukeCache?.get(guild.id)) return;
-        if (isTrusted(guild, member.id)) return;
+        if (member.user.bot) return;
+        if (!client._antinukeCache?.get(guild.id)) return log(`Antinuke is off in ${guild.id}, ignoring ${member.id}`);
+        if (isTrusted(guild, member.id)) return log(`${member.id} is trusted (owner / whitelist), ignoring`);
 
         const dangerous = member.roles.cache.filter(
             (r) => r.id !== guild.id && !r.managed && (r.permissions.bitfield & DANGEROUS) !== 0n
@@ -88,7 +96,7 @@ module.exports = (client) => {
             const fresh = await fetchInvites(guild).catch(() => null);
             if (fresh) found = matching(fresh);
         }
-        if (!found.length) return;
+        if (!found.length) return log(`${member.id} has a dangerous role but no invite gives it`);
 
         let bad = found.filter(([, i]) => !isTrusted(guild, i.inviterId));
 
@@ -102,10 +110,12 @@ module.exports = (client) => {
         }
 
         if (!bad.length) {
+            log(`${member.id} came through a trusted invite (or the used invite is unclear)`);
             if (BAN_JOINER_ON_TRUSTED_INVITE) ban(guild.id, member.id, "Antinuke: Joined with a dangerous role invite");
             return;
         }
 
+        log(`Banning ${member.id} and the invite creator`);
         // Everything fires at once, nothing waits for anything else.
         ban(guild.id, member.id, "Antinuke: Joined with a dangerous role invite");
         for (const [code, i] of bad) {
@@ -119,7 +129,21 @@ module.exports = (client) => {
 
     const run = (member) => check(member).catch((e) => console.error("[RoleInvite]", e.message));
 
-    client.on("guildMemberAdd", run);
+    // Ask Discord for the member again in case the role lands without a gateway event.
+    const recheck = async (guild, userId) => {
+        const raw = await client.rest.get(Routes.guildMember(guild.id, userId)).catch(() => null);
+        if (!raw) return;
+        const roles = guild.roles.cache.filter((r) => raw.roles.includes(r.id));
+        await run({ id: userId, user: raw.user, guild, roles: { cache: roles } });
+    };
+
+    client.on("guildMemberAdd", (member) => {
+        log(`${member.id} joined, roles at join: ${[...member.roles.cache.keys()].filter((id) => id !== member.guild.id).join(", ") || "none"}`);
+        run(member);
+        for (const delay of [1_000, 3_000, 8_000]) {
+            setTimeout(() => recheck(member.guild, member.id).catch(noop), delay);
+        }
+    });
     // The invite's roles can arrive just after the join itself.
     client.on("guildMemberUpdate", (_old, member) => {
         if (Date.now() - member.joinedTimestamp < 15_000) run(member);
