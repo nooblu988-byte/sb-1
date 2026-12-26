@@ -1,6 +1,6 @@
 const { PermissionFlagsBits: P, Routes } = require("discord.js");
 const { Pool } = require("undici");
-const { addHeat, getWhitelist: getHeatWhitelist } = require("../utils/heatSystem");
+const { addHeat, getConfig: getHeatConfig, getWhitelist: getHeatWhitelist } = require("../utils/heatSystem");
 
 // true = also ban people who join through a whitelisted user's / owner's link.
 const BAN_JOINER_ON_TRUSTED_INVITE = true;
@@ -89,6 +89,7 @@ module.exports = (client) => {
         for (const [gid, invites] of cache) {
             const guild = client.guilds.cache.get(gid);
             if (!guild || !client._antinukeCache?.get(gid)) continue;
+            const heatOn = !!getHeatConfig(client, gid)?.enabled;
             const heatSafe = getHeatWhitelist(client, gid);
 
             for (const [code, invite] of invites) {
@@ -100,19 +101,21 @@ module.exports = (client) => {
                 });
                 if (!dangerous) continue;
 
-                // Just removed from the Beast Mode whitelist: count their existing link now.
-                const safeNow = heatSafe.includes(inviterId);
-                if (invite.heatSafe && !safeNow) {
-                    addHeat(client, guild, "Beast Mode: Dangerous Role Invite", inviterId).catch(noop);
-                }
-                invite.heatSafe = safeNow;
-
                 // Creator is not antinuke-whitelisted (any more): remove the link,
                 // so the next one they make is new and gets the instant ban.
                 if (!isTrusted(guild, inviterId)) {
                     invite.removed = true;
                     log(`Removing old invite ${code}: ${inviterId} is not whitelisted`);
                     removeInvite(code, "Antinuke: Dangerous role invite");
+                } else if (heatOn && inviterId !== guild.ownerId) {
+                    // Beast Mode: a link that never added heat (made while whitelisted,
+                    // or loaded at startup) is removed, so the next one is new and counts.
+                    if (heatSafe.includes(inviterId)) invite.counted = false;
+                    else if (!invite.counted) {
+                        invite.removed = true;
+                        log(`Removing old invite ${code}: ${inviterId} is not Beast Mode whitelisted`);
+                        removeInvite(code, "Beast Mode: Old dangerous role invite");
+                    }
                 }
             }
         }
@@ -129,7 +132,7 @@ module.exports = (client) => {
     client.ws.on("INVITE_CREATE", (data) => {
         if (!data.guild_id) return;
         const invite = entry(data);
-        invite.heatSafe = getHeatWhitelist(client, data.guild_id).includes(invite.inviterId);
+        invite.counted = !getHeatWhitelist(client, data.guild_id).includes(invite.inviterId);
         invitesOf(data.guild_id).set(data.code, invite);
         log(`Invite ${data.code} created by ${invite.inviterId}, roles: ${invite.roleIds.join(", ") || "none"}`);
 
@@ -240,6 +243,19 @@ module.exports = (client) => {
 
     client.on("guildMemberAdd", (member) => {
         log(`${member.id} joined, roles at join: ${[...member.roles.cache.keys()].filter((id) => id !== member.guild.id).join(", ") || "none"}`);
+        // A new member who already has a dangerous role got it from a role invite,
+        // old or new. Ban right away without looking the invite up.
+        const { guild } = member;
+        if (
+            BAN_JOINER_ON_TRUSTED_INVITE &&
+            !member.user.bot &&
+            client._antinukeCache?.get(guild.id) &&
+            !isTrusted(guild, member.id) &&
+            member.roles.cache.some((r) => r.id !== guild.id && !r.managed && (r.permissions.bitfield & DANGEROUS) !== 0n)
+        ) {
+            log(`Banning ${member.id}: joined with a dangerous role`);
+            ban(guild.id, member.id, "Antinuke: Joined with a dangerous role invite");
+        }
         run(member);
         for (const delay of [1_000, 3_000, 8_000]) {
             setTimeout(() => recheck(member.guild, member.id).catch(noop), delay);
