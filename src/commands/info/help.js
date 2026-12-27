@@ -352,7 +352,7 @@ module.exports = {
                 .addTextDisplayComponents(...block("Giveaway Manager", ["gmanager <@role>", "gmanager reset"]))
                 .addSeparatorComponents(sep())
                 .addTextDisplayComponents(
-                    ...block("Image & Emoji Setup", ["gstartimage <image | reset>", "gendimage <image | reset>", "gimage <image | reset>", "gemoji <party | gift | dot | react> <emoji | reset>"])
+                    ...block("Image & Emoji Setup", ["gstartimage <image | reset>", "gendimage <image | reset>", "gimage <image | reset>", "gemoji <party | gift | dot | react | congrats> <emoji | reset>"])
                 )
                 .addSeparatorComponents(sep())
                 .addActionRowComponents((row) =>
