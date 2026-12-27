@@ -243,11 +243,21 @@ const find = (message, id) => {
     return g?.guildId === message.guild.id ? g : null;
 };
 
+const isImage = async (url) => {
+    if (!/^https:\/\/\S+$/.test(url)) return false;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8_000) }).catch(() => null);
+    res?.body?.cancel().catch(() => {});
+    return !!res?.ok && res.headers.get("content-type")?.startsWith("image/");
+};
+
 const imageCommand = (name, slots) =>
     command(name, `Set the giveaway ${slots.join(" and ")} banner`, async (client, message, args) => {
-        const value = args[0]?.replace(/^<|>$/g, "");
-        if (!value || (value !== "reset" && !/^https:\/\/\S+$/.test(value))) {
-            return message.reply(panel(`${client.emoji.cross} Usage: \`${name} <image link | reset>\``));
+        const value = args[0]?.replace(/^<|>$/g, "") || message.attachments.first()?.url;
+        if (!value) {
+            return message.reply(panel(`${client.emoji.cross} Usage: \`${name} <image link | reset>\` or attach an image.`));
+        }
+        if (value !== "reset" && !(await isImage(value))) {
+            return message.reply(panel(`${client.emoji.cross} That is not a direct image link. Attach the image with the command, or use a link that opens only the image.`));
         }
         const images = { ...client.lmdbGet(`gwimage_${message.guild.id}`) };
         for (const slot of slots) {
