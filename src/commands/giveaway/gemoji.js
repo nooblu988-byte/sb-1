@@ -8,7 +8,7 @@ module.exports = gw.command("gemoji", "Change the giveaway emojis", async (clien
         return message.reply(gw.panel(`${client.emoji.tick} All giveaway emojis are back to default.`));
     }
     if (!(slot in gw.defaults) || !value) {
-        return message.reply(gw.panel(`${client.emoji.cross} Usage: \`gemoji <party | gift | dot | react> <emoji | reset>\` or \`gemoji reset\``));
+        return message.reply(gw.panel(`${client.emoji.cross} Usage: \`gemoji <party | gift | dot | react | congrats> <emoji | reset>\` or \`gemoji reset\``));
     }
     const set = { ...client.lmdbGet(key) };
     if (value === "reset") delete set[slot];
