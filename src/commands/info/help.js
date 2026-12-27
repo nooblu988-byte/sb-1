@@ -337,7 +337,32 @@ module.exports = {
                 )
                 .addActionRowComponents((row) => row.addComponents(makeDropdown("social")));
 
+        const buildGiveawayCategory = () => {
+            const block = (title, items) => [
+                new TextDisplayBuilder().setContent(
+                    `**${title}**\n` + items.map((c) => `${client.emoji.arrow} \`${prefix}${c}\``).join("\n")
+                ),
+            ];
+            return new ContainerBuilder()
+                .setAccentColor(0x26272F)
+                .addTextDisplayComponents(
+                    ...block("Giveaways", ["giveaway", "gstart <time> <winners> <prize>", "gend <message_id>", "gpause <message_id>", "gresume <message_id>", "greroll <message_id>"])
+                )
+                .addSeparatorComponents(sep())
+                .addTextDisplayComponents(...block("Giveaway Manager", ["gmanager <@role>", "gmanager reset"]))
+                .addSeparatorComponents(sep())
+                .addTextDisplayComponents(
+                    ...block("Image & Emoji Setup", ["gstartimage <image | reset>", "gendimage <image | reset>", "gimage <image | reset>", "gemoji <party | gift | dot | react> <emoji | reset>"])
+                )
+                .addSeparatorComponents(sep())
+                .addActionRowComponents((row) =>
+                    row.addComponents(makeNavButtons(false), makeListButton(false))
+                )
+                .addActionRowComponents((row) => row.addComponents(makeDropdown("giveaway")));
+        };
+
         const buildCategory = (cat) => {
+            if (cat.toLowerCase() === "giveaway")     return buildGiveawayCategory();
             if (cat.toLowerCase() === "social")       return buildSocialCategory();
             if (cat.toLowerCase() === "antinuke")     return buildAntinukeCategory();
             if (cat.toLowerCase() === "automod")      return buildAutomodCategory();
