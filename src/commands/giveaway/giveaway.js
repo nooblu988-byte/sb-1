@@ -19,7 +19,7 @@ module.exports = {
                 text(`**__Giveaways__**\n${list("gstart <time> <winners> <prize>", "gend <message_id>", "gpause <message_id>", "gresume <message_id>", "greroll <message_id>", "giveaway")}`),
                 text(`**__Giveaway Manager__**\n${list("gmanager <@role>", "gmanager reset")}`),
                 text(`**__Giveaway Image Setup__**\n${list("gstartimage <imagelink | reset>", "gendimage <imagelink | reset>", "gimage <imagelink | reset>")}`),
-                text(`**__Giveaway Emojis__**\n${list("gemoji <party | gift | dot | react> <emoji | reset>", "gemoji reset")}`)
+                text(`**__Giveaway Emojis__**\n${list("gemoji <party | gift | dot | react | congrats> <emoji | reset>", "gemoji reset")}`)
             )
             .addSeparatorComponents(new SeparatorBuilder());
 
