@@ -8,7 +8,7 @@ const FILE = require("../giveawayEmojis.json"); // your own emojis, for all serv
 
 const active = new Map(); // messageId -> giveaway (authoritative while the bot runs)
 const busy = new Set();
-const defaults = { party: "🎉", gift: "🎁", dot: "•", react: "🎉" };
+const defaults = { party: "🎉", gift: "🎁", dot: "•", react: "🎉", congrats: "🎉" };
 const CUSTOM = /<(a?):(\w{2,32}):(\d{17,20})>/g;
 
 const save = (client, g) => {
@@ -123,7 +123,7 @@ const render = (client, g) => {
         .addTextDisplayComponents(text(lines.map((l) => `${e.dot} ${l}`).join("\n")));
 
     const images = client.lmdbGet(`gwimage_${g.guildId}`) || {};
-    const image = ended ? images.end : images.start;
+    const image = ended ? images.end || images.start : images.start;
     if (image) box.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(image)));
 
     const stamp = ended ? g.endedAt : g.endsAt;
@@ -177,14 +177,16 @@ const draw = async (client, g, pool) => {
     return winners;
 };
 
-const announce = (client, g, reroll) => {
+const announce = async (client, g, reroll) => {
+    const emoji = (await emojisFor(client, g.guildId)).congrats;
     const link = `https://discord.com/channels/${g.guildId}/${g.channelId}/${g.messageId}`;
     const content = g.winners.length
-        ? `${g.emojis.party} Congratulations ${g.winners.map((id) => `<@${id}>`).join(", ")}! You won **${g.prize}**${reroll ? " (reroll)" : ""}\n-# Hosted by <@${g.hostId}> • [Giveaway](${link})`
-        : `No valid entries for **${g.prize}**, so there is no winner.\n-# [Giveaway](${link})`;
+        ? `${emoji} **Congrats** ${g.winners.map((id) => `<@${id}>`).join(", ")}! You won **${g.prize}**, hosted by <@${g.hostId}>${reroll ? " (reroll)" : ""}`
+        : `No valid entries for **${g.prize}**, so there is no winner.`;
     return client.rest.post(Routes.channelMessages(g.channelId), {
         body: {
             content,
+            components: [{ type: 1, components: [{ type: 2, style: 5, label: "Jump to Giveaway", url: link }] }],
             allowed_mentions: { users: g.winners },
             message_reference: { message_id: g.messageId, fail_if_not_exists: false },
         },
