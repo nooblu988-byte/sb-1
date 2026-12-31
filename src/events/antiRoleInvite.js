@@ -37,7 +37,7 @@ module.exports = (client) => {
         !!client.config.owner?.includes(userId) ||
         client.lmdbGet(`ownerPermit1_${guild.id}`) === userId ||
         client.lmdbGet(`ownerPermit2_${guild.id}`) === userId ||
-        !!client._whitelistCache?.get(guild.id)?.has(userId);
+        require("../utils/whitelist").has(client, guild.id, userId, "invite");
 
     const fetchInvites = async (guild) => {
         const list = await client.rest.get(Routes.guildInvites(guild.id)).catch((e) => {
