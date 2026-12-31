@@ -1,485 +1,157 @@
 const {
-    ContainerBuilder,
-    TextDisplayBuilder,
-    SeparatorBuilder,
-    ButtonBuilder,
-    SeparatorSpacingSize,
-    ButtonStyle,
-    MessageFlags,
+    ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize,
+    ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, MessageFlags,
 } = require("discord.js");
+const wl = require("../../utils/whitelist");
+
+const text = (t) => new TextDisplayBuilder().setContent(t);
+const sep = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
+const payload = (box) => ({ components: [box], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [], repliedUser: false } });
+const card = (content, color = 0x26272f) => payload(new ContainerBuilder().setAccentColor(color).addTextDisplayComponents(text(content)));
 
 module.exports = {
     name: "whitelist",
     aliases: ["wl"],
-    description: "Manage antinuke whitelisted users",
+    description: "Antinuke and automod whitelist with separate permissions",
     category: "antinuke",
     cooldown: 3,
 
     run: async (client, message, args, prefix) => {
-        const owners      = client.config?.owner || [];
-        const extra1      = client.lmdbGet(`ownerPermit1_${message.guild.id}`);
-        const extra2      = client.lmdbGet(`ownerPermit2_${message.guild.id}`);
-        const extraOwners = [extra1, extra2].filter(Boolean);
-
-        if (
-            message.author.id !== message.guild.ownerId &&
-            !owners.includes(message.author.id) &&
-            !extraOwners.includes(message.author.id)
-        ) {
-            return message.channel.send({
-                components: [
-                    new ContainerBuilder()
-                        .setAccentColor(0xFF0000)
-                        .addTextDisplayComponents(
-                            new TextDisplayBuilder().setContent(
-                                `${client.emoji.cross} Only the **server owner** can use this command.`
-                            )
-                        ),
-                ],
-                flags: MessageFlags.IsComponentsV2,
-            });
-        }
-
-        const guildId   = message.guild.id;
-        const key       = `whitelist_${guildId}`;
-        let   whitelist = client.lmdbGet(key) || [];
-
-        const sep = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
+        const gid = message.guild.id;
+        const allowed =
+            message.author.id === message.guild.ownerId ||
+            client.config?.owner?.includes(message.author.id) ||
+            client.lmdbGet(`ownerPermit1_${gid}`) === message.author.id ||
+            client.lmdbGet(`ownerPermit2_${gid}`) === message.author.id;
+        if (!allowed) return message.reply(card(`${client.emoji.cross} Only the **server owner** can use this command.`, 0xff0000));
 
         const opt = args[0]?.toLowerCase();
 
         if (!opt) {
-            return message.reply({
-                components: [
-                    new ContainerBuilder()
-                        .setAccentColor(0x26272F)
-                        .addTextDisplayComponents(
-                            new TextDisplayBuilder().setContent("## 🛡️ Whitelist Manager")
-                        )
-                        .addSeparatorComponents(sep())
-                        .addTextDisplayComponents(
-                            new TextDisplayBuilder().setContent(
-                                `\`${prefix}whitelist add <user>\` — Add a user\n` +
-                                `\`${prefix}whitelist remove <user>\` — Remove a user\n` +
-                                `\`${prefix}whitelist show\` — View all whitelisted users\n` +
-                                `\`${prefix}whitelist reset\` — Clear the whitelist\n\n` +
-                                `-# Adding a bot marks it as an **authorized bot** instead — its own actions (channels/roles it creates while doing its job) won't be flagged.`
-                            )
-                        )
-                        .addSeparatorComponents(sep())
-                        .addTextDisplayComponents(
-                            new TextDisplayBuilder().setContent(`-# Requested by ${message.author.tag}`)
-                        ),
-                ],
-                flags: MessageFlags.IsComponentsV2,
-            });
+            return message.reply(card(
+                "## 🛡️ Whitelist Manager\n" +
+                `\`${prefix}whitelist add <@user...>\` — Choose permissions\n` +
+                `\`${prefix}whitelist remove <@user...>\` — Remove completely\n` +
+                `\`${prefix}whitelist show\` — View all whitelisted users\n` +
+                `\`${prefix}whitelist reset\` — Clear the whitelist\n\n` +
+                "-# Antinuke and Automod permissions are selected separately. Works for bots too."
+            ));
         }
 
         if (opt === "show") {
-            let users = [];
-            for (const id of whitelist) {
-                const u = await client.users.fetch(id).catch(() => null);
-                if (u) users.push(u);
-            }
-
-            if (users.length === 0) {
-                return message.reply({
-                    components: [
-                        new ContainerBuilder()
-                            .setAccentColor(0x26272F)
-                            .addTextDisplayComponents(
-                                new TextDisplayBuilder().setContent(
-                                    "## 🛡️ Whitelisted Users\n\nNo users are currently whitelisted."
-                                )
-                            ),
-                    ],
-                    flags: MessageFlags.IsComponentsV2,
-                });
-            }
-
-            const pageSize = 10;
+            const entries = [...wl.load(client, gid)];
+            if (!entries.length) return message.reply(card("## 🛡️ Whitelisted Users\n\nNo users are currently whitelisted."));
             let page = 0;
-            const total = Math.ceil(users.length / pageSize);
-
-            const buildPage = () => {
-                const start = page * pageSize;
-                const list  = users.slice(start, start + pageSize);
-                return new ContainerBuilder()
-                    .setAccentColor(0x26272F)
-                    .addTextDisplayComponents(
-                        new TextDisplayBuilder().setContent(`## 🛡️ Whitelisted Users — ${users.length}`)
-                    )
+            const pages = Math.ceil(entries.length / 10);
+            const view = (buttons = true) => {
+                const lines = entries.slice(page * 10, page * 10 + 10).map(([id, perms], i) => {
+                    const am = [...perms].filter((p) => p.startsWith("am_")).length;
+                    return `\`${page * 10 + i + 1}.\` <@${id}> — Antinuke \`${perms.size - am}/${wl.ANTINUKE.length}\` • Automod \`${am}/${wl.AUTOMOD.length}\``;
+                });
+                const box = new ContainerBuilder().setAccentColor(0x26272f)
+                    .addTextDisplayComponents(text(`## 🛡️ Whitelisted Users — ${entries.length}`))
                     .addSeparatorComponents(sep())
-                    .addTextDisplayComponents(
-                        new TextDisplayBuilder().setContent(
-                            list.map((u, i) =>
-                                `\`${start + i + 1}.\` **${u.tag}** — \`${u.id}\``
-                            ).join("\n")
-                        )
-                    )
+                    .addTextDisplayComponents(text(lines.join("\n")))
                     .addSeparatorComponents(sep())
-                    .addTextDisplayComponents(
-                        new TextDisplayBuilder().setContent(`-# Page ${page + 1}/${total}`)
-                    )
-                    .addActionRowComponents((row) =>
-                        row.addComponents(
-                            new ButtonBuilder()
-                                .setCustomId("wl_prev")
-                                .setLabel("Previous")
-                                .setStyle(ButtonStyle.Secondary)
-                                .setDisabled(page === 0),
-                            new ButtonBuilder()
-                                .setCustomId("wl_next")
-                                .setLabel("Next")
-                                .setStyle(ButtonStyle.Secondary)
-                                .setDisabled(page === total - 1),
-                            new ButtonBuilder()
-                                .setCustomId("wl_close")
-                                .setLabel("Close")
-                                .setStyle(ButtonStyle.Danger)
-                        )
-                    );
+                    .addTextDisplayComponents(text(`-# Page ${page + 1}/${pages}`));
+                if (buttons && pages > 1) {
+                    box.addActionRowComponents((row) => row.addComponents(
+                        new ButtonBuilder().setCustomId("prev").setLabel("Previous").setStyle(ButtonStyle.Secondary).setDisabled(page === 0),
+                        new ButtonBuilder().setCustomId("next").setLabel("Next").setStyle(ButtonStyle.Secondary).setDisabled(page === pages - 1),
+                    ));
+                }
+                return payload(box);
             };
-
-            const sent = await message.reply({
-                components: [buildPage()],
-                flags: MessageFlags.IsComponentsV2,
+            const sent = await message.reply(view());
+            const col = sent.createMessageComponentCollector({ filter: (i) => i.user.id === message.author.id, time: 300_000 });
+            col.on("collect", (i) => {
+                page += i.customId === "next" ? 1 : -1;
+                i.update(view()).catch(() => {});
             });
-
-            const collector = sent.createMessageComponentCollector({
-                filter: (i) => i.user.id === message.author.id,
-                time: 300000,
-            });
-
-            collector.on("collect", async (i) => {
-                if (i.customId === "wl_prev") page = Math.max(0, page - 1);
-                if (i.customId === "wl_next") page = Math.min(total - 1, page + 1);
-                if (i.customId === "wl_close") {
-                    await i.message.delete().catch(() => {});
-                    return collector.stop();
-                }
-                await i.update({ components: [buildPage()], flags: MessageFlags.IsComponentsV2 });
-            });
-
+            col.on("end", () => sent.edit(view(false)).catch(() => {}));
             return;
-        }
-
-        if (opt === "add") {
-            let userId   = args[1];
-            const mentioned = message.mentions.users.first();
-            if (mentioned) userId = mentioned.id;
-
-            if (!userId) {
-                return message.reply({
-                    components: [
-                        new ContainerBuilder()
-                            .setAccentColor(0x26272F)
-                            .addTextDisplayComponents(
-                                new TextDisplayBuilder().setContent(
-                                    `${client.emoji.cross} Please provide a user mention or ID.`
-                                )
-                            ),
-                    ],
-                    flags: MessageFlags.IsComponentsV2,
-                });
-            }
-
-            const user = await client.users.fetch(userId).catch(() => null);
-            if (!user) {
-                return message.reply({
-                    components: [
-                        new ContainerBuilder()
-                            .setAccentColor(0xFF0000)
-                            .addTextDisplayComponents(
-                                new TextDisplayBuilder().setContent(`${client.emoji.cross} Invalid user ID.`)
-                            ),
-                    ],
-                    flags: MessageFlags.IsComponentsV2,
-                });
-            }
-
-            if (user.bot) {
-                const abKey = `authorizedBots_${guildId}`;
-                const authorizedBots = client.lmdbGet(abKey) || [];
-
-                if (authorizedBots.includes(user.id)) {
-                    return message.reply({
-                        components: [
-                            new ContainerBuilder()
-                                .setAccentColor(0x26272F)
-                                .addTextDisplayComponents(
-                                    new TextDisplayBuilder().setContent(
-                                        `${client.emoji.cross} **${user.tag}** is already an authorized bot.`
-                                    )
-                                ),
-                        ],
-                        flags: MessageFlags.IsComponentsV2,
-                    });
-                }
-
-                authorizedBots.push(user.id);
-                client.lmdbSet(abKey, authorizedBots);
-                client.updateAuthorizedBotsCache?.(guildId, user.id, true);
-
-                return message.reply({
-                    components: [
-                        new ContainerBuilder()
-                            .setAccentColor(0x57F287)
-                            .addTextDisplayComponents(
-                                new TextDisplayBuilder().setContent(
-                                    `${client.emoji.enabled2} **${user.tag}** has been marked as an **authorized bot**.\n` +
-                                    `-# ID: \`${user.id}\` — its own actions (creating channels/roles, etc.) will no longer be flagged by antinuke.`
-                                )
-                            ),
-                    ],
-                    flags: MessageFlags.IsComponentsV2,
-                });
-            }
-
-            if (whitelist.includes(user.id)) {
-                return message.reply({
-                    components: [
-                        new ContainerBuilder()
-                            .setAccentColor(0x26272F)
-                            .addTextDisplayComponents(
-                                new TextDisplayBuilder().setContent(
-                                    `${client.emoji.cross} **${user.tag}** is already whitelisted.`
-                                )
-                            ),
-                    ],
-                    flags: MessageFlags.IsComponentsV2,
-                });
-            }
-
-            whitelist.push(user.id);
-            client.lmdbSet(key, whitelist);
-            if (!client._whitelistCache) client._whitelistCache = new Map();
-            if (!client._whitelistCache.has(guildId)) client._whitelistCache.set(guildId, new Set());
-            client._whitelistCache.get(guildId).add(user.id);
-
-            return message.reply({
-                components: [
-                    new ContainerBuilder()
-                        .setAccentColor(0x57F287)
-                        .addTextDisplayComponents(
-                            new TextDisplayBuilder().setContent(
-                                `${client.emoji.enabled2} **${user.tag}** has been added to the whitelist.\n-# ID: \`${user.id}\``
-                            )
-                        ),
-                ],
-                flags: MessageFlags.IsComponentsV2,
-            });
-        }
-
-        if (opt === "remove") {
-            let userId      = args[1];
-            const mentioned = message.mentions.users.first();
-            if (mentioned) userId = mentioned.id;
-
-            if (!userId) {
-                return message.reply({
-                    components: [
-                        new ContainerBuilder()
-                            .setAccentColor(0x26272F)
-                            .addTextDisplayComponents(
-                                new TextDisplayBuilder().setContent(
-                                    `${client.emoji.cross} Please provide a user mention or ID.`
-                                )
-                            ),
-                    ],
-                    flags: MessageFlags.IsComponentsV2,
-                });
-            }
-
-            const user = await client.users.fetch(userId).catch(() => null);
-            if (!user) {
-                return message.reply({
-                    components: [
-                        new ContainerBuilder()
-                            .setAccentColor(0xFF0000)
-                            .addTextDisplayComponents(
-                                new TextDisplayBuilder().setContent(`${client.emoji.cross} Invalid user ID.`)
-                            ),
-                    ],
-                    flags: MessageFlags.IsComponentsV2,
-                });
-            }
-
-            if (user.bot) {
-                const abKey = `authorizedBots_${guildId}`;
-                let authorizedBots = client.lmdbGet(abKey) || [];
-
-                if (!authorizedBots.includes(user.id)) {
-                    return message.reply({
-                        components: [
-                            new ContainerBuilder()
-                                .setAccentColor(0x26272F)
-                                .addTextDisplayComponents(
-                                    new TextDisplayBuilder().setContent(
-                                        `${client.emoji.cross} **${user.tag}** is not an authorized bot.`
-                                    )
-                                ),
-                        ],
-                        flags: MessageFlags.IsComponentsV2,
-                    });
-                }
-
-                authorizedBots = authorizedBots.filter(x => x !== user.id);
-                client.lmdbSet(abKey, authorizedBots);
-                client.updateAuthorizedBotsCache?.(guildId, user.id, false);
-
-                return message.reply({
-                    components: [
-                        new ContainerBuilder()
-                            .setAccentColor(0xFF0000)
-                            .addTextDisplayComponents(
-                                new TextDisplayBuilder().setContent(
-                                    `${client.emoji.disabled2} **${user.tag}** is no longer an authorized bot.\n-# ID: \`${user.id}\``
-                                )
-                            ),
-                    ],
-                    flags: MessageFlags.IsComponentsV2,
-                });
-            }
-
-            if (!whitelist.includes(user.id)) {
-                return message.reply({
-                    components: [
-                        new ContainerBuilder()
-                            .setAccentColor(0x26272F)
-                            .addTextDisplayComponents(
-                                new TextDisplayBuilder().setContent(
-                                    `${client.emoji.cross} **${user.tag}** is not in the whitelist.`
-                                )
-                            ),
-                    ],
-                    flags: MessageFlags.IsComponentsV2,
-                });
-            }
-
-            whitelist = whitelist.filter(x => x !== user.id);
-            client.lmdbSet(key, whitelist);
-            if (!client._whitelistCache) client._whitelistCache = new Map();
-            if (client._whitelistCache.has(guildId)) client._whitelistCache.get(guildId).delete(user.id);
-
-            return message.reply({
-                components: [
-                    new ContainerBuilder()
-                        .setAccentColor(0xFF0000)
-                        .addTextDisplayComponents(
-                            new TextDisplayBuilder().setContent(
-                                `${client.emoji.disabled2} **${user.tag}** has been removed from the whitelist.\n-# ID: \`${user.id}\``
-                            )
-                        ),
-                ],
-                flags: MessageFlags.IsComponentsV2,
-            });
         }
 
         if (opt === "reset") {
-            if (whitelist.length === 0) {
-                return message.reply({
-                    components: [
-                        new ContainerBuilder()
-                            .setAccentColor(0x26272F)
-                            .addTextDisplayComponents(
-                                new TextDisplayBuilder().setContent(
-                                    `${client.emoji.cross} Whitelist is already empty.`
-                                )
-                            ),
-                    ],
-                    flags: MessageFlags.IsComponentsV2,
-                });
-            }
-
-            const buildConfirm = () =>
-                new ContainerBuilder()
-                    .setAccentColor(0xFF0000)
-                    .addTextDisplayComponents(
-                        new TextDisplayBuilder().setContent("## ⚠️ Confirm Reset")
-                    )
-                    .addSeparatorComponents(sep())
-                    .addTextDisplayComponents(
-                        new TextDisplayBuilder().setContent(
-                            `This will remove **${whitelist.length}** users from the whitelist.\nThis action cannot be undone.`
-                        )
-                    )
-                    .addSeparatorComponents(sep())
-                    .addActionRowComponents((row) =>
-                        row.addComponents(
-                            new ButtonBuilder()
-                                .setCustomId("wl_confirm")
-                                .setLabel("Confirm Reset")
-                                .setStyle(ButtonStyle.Danger),
-                            new ButtonBuilder()
-                                .setCustomId("wl_cancel")
-                                .setLabel("Cancel")
-                                .setStyle(ButtonStyle.Secondary)
-                        )
-                    );
-
-            const confirmMsg = await message.reply({
-                components: [buildConfirm()],
-                flags: MessageFlags.IsComponentsV2,
+            const sent = await message.reply(payload(new ContainerBuilder().setAccentColor(0xff0000)
+                .addTextDisplayComponents(text(`## ⚠️ Confirm Reset\nThis removes **${wl.load(client, gid).size}** users from the whitelist.`))
+                .addActionRowComponents((row) => row.addComponents(
+                    new ButtonBuilder().setCustomId("yes").setLabel("Confirm Reset").setStyle(ButtonStyle.Danger),
+                    new ButtonBuilder().setCustomId("no").setLabel("Cancel").setStyle(ButtonStyle.Secondary),
+                ))));
+            const col = sent.createMessageComponentCollector({ filter: (i) => i.user.id === message.author.id, time: 30_000, max: 1 });
+            col.on("collect", (i) => {
+                if (i.customId === "yes") wl.reset(client, gid);
+                i.update(card(i.customId === "yes" ? `${client.emoji.disabled2} Whitelist has been reset.` : "Reset cancelled.")).catch(() => {});
             });
-
-            const collector = confirmMsg.createMessageComponentCollector({
-                filter: (i) => i.user.id === message.author.id,
-                time: 30000,
-                max: 1,
-            });
-
-            collector.on("collect", async (i) => {
-                if (i.customId === "wl_confirm") {
-                    const count = whitelist.length;
-                    client.lmdbSet(key, []);
-                    if (!client._whitelistCache) client._whitelistCache = new Map();
-                    client._whitelistCache.set(guildId, new Set());
-
-                    return i.update({
-                        components: [
-                            new ContainerBuilder()
-                                .setAccentColor(0xFF0000)
-                                .addTextDisplayComponents(
-                                    new TextDisplayBuilder().setContent(
-                                        `${client.emoji.disabled2} Whitelist has been reset.\n-# Removed \`${count}\` users.`
-                                    )
-                                ),
-                        ],
-                        flags: MessageFlags.IsComponentsV2,
-                    });
-                }
-
-                if (i.customId === "wl_cancel") {
-                    return i.update({
-                        components: [
-                            new ContainerBuilder()
-                                .setAccentColor(0x26272F)
-                                .addTextDisplayComponents(
-                                    new TextDisplayBuilder().setContent("Reset cancelled.")
-                                ),
-                        ],
-                        flags: MessageFlags.IsComponentsV2,
-                    });
-                }
-            });
-
-            collector.on("end", async (collected) => {
-                if (collected.size === 0) {
-                    await confirmMsg.edit({
-                        components: [
-                            new ContainerBuilder()
-                                .setAccentColor(0x26272F)
-                                .addTextDisplayComponents(
-                                    new TextDisplayBuilder().setContent("Reset timed out.")
-                                ),
-                        ],
-                        flags: MessageFlags.IsComponentsV2,
-                    }).catch(() => {});
-                }
-            });
-
+            col.on("end", (got) => { if (!got.size) sent.edit(card("Reset timed out.")).catch(() => {}); });
             return;
         }
+
+        const removing = opt === "remove";
+        const raw = removing || opt === "add" ? args.slice(1) : args;
+        const ids = [...new Set(raw.map((a) => a.match(/^(?:<@!?)?(\d{17,20})>?$/)?.[1]).filter(Boolean))].slice(0, 10);
+        const users = (await Promise.all(ids.map((id) => client.users.fetch(id).catch(() => null)))).filter(Boolean);
+        if (!users.length) return message.reply(card(`${client.emoji.cross} Please provide a user mention or ID.`));
+        const targets = users.map((u) => `<@${u.id}>`).join(", ");
+
+        if (removing) {
+            for (const u of users) wl.set(client, gid, u.id, []);
+            return message.reply(card(`${client.emoji.disabled2} Removed from the whitelist: ${targets}`, 0xff0000));
+        }
+
+        // Permissions that every selected target already has
+        const current = () => new Set(wl.get(client, gid, users[0].id).filter((p) => users.every((u) => wl.has(client, gid, u.id, p))));
+
+        const view = (open = true) => {
+            const have = current();
+            const lines = (list) => list.map(([k, label]) => `${have.has(k) ? client.emoji.enabled2 : client.emoji.disabled2} » ${label}`).join("\n");
+            const box = new ContainerBuilder().setAccentColor(0x26272f)
+                .addTextDisplayComponents(text("## 🛡️ Whitelisted User Details"))
+                .addSeparatorComponents(sep())
+                .addTextDisplayComponents(text(`**Antinuke Permissions:**\n${lines(wl.ANTINUKE)}`))
+                .addSeparatorComponents(sep())
+                .addTextDisplayComponents(text(`**Automod Permissions:**\n${lines(wl.AUTOMOD)}`))
+                .addSeparatorComponents(sep())
+                .addTextDisplayComponents(text(`**Target:** ${targets}`));
+            if (!open) return payload(box);
+
+            const menu = (id, placeholder, list) => new StringSelectMenuBuilder()
+                .setCustomId(id).setPlaceholder(placeholder).setMinValues(0).setMaxValues(list.length)
+                .addOptions(list.map(([value, label]) => ({ value, label, default: have.has(value) })));
+            box.addActionRowComponents((row) => row.addComponents(menu("antinuke", "Select Antinuke permissions", wl.ANTINUKE)))
+                .addActionRowComponents((row) => row.addComponents(menu("automod", "Select Automod permissions", wl.AUTOMOD)))
+                .addActionRowComponents((row) => row.addComponents(
+                    new ButtonBuilder().setCustomId("all").setLabel("Whitelist All").setStyle(ButtonStyle.Success),
+                    new ButtonBuilder().setCustomId("none").setLabel("Remove All").setStyle(ButtonStyle.Danger),
+                    new ButtonBuilder().setCustomId("done").setLabel("Done").setStyle(ButtonStyle.Secondary),
+                ));
+            return payload(box);
+        };
+
+        const sent = await message.reply(view());
+        const col = sent.createMessageComponentCollector({ time: 300_000 });
+        col.on("collect", (i) => {
+            if (i.user.id !== message.author.id) {
+                return i.reply({ content: "This menu is not for you.", flags: MessageFlags.Ephemeral }).catch(() => {});
+            }
+            if (i.customId === "done") {
+                i.update(view(false)).catch(() => {});
+                return col.stop("done");
+            }
+            for (const u of users) {
+                let next;
+                if (i.customId === "all") next = [...wl.keys(wl.ANTINUKE), ...wl.keys(wl.AUTOMOD)];
+                else if (i.customId === "none") next = [];
+                else {
+                    // Replace only the category whose menu was used
+                    const isAm = i.customId === "automod";
+                    next = [...wl.get(client, gid, u.id).filter((p) => p.startsWith("am_") !== isAm), ...i.values];
+                }
+                wl.set(client, gid, u.id, next);
+            }
+            i.update(view()).catch(() => {});
+        });
+        col.on("end", (_, reason) => { if (reason !== "done") sent.edit(view(false)).catch(() => {}); });
     },
 };
