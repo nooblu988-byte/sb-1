@@ -105,7 +105,8 @@ module.exports = {
 
         
         if (sub === "status") {
-            const userWl    = client.lmdbGet(`amwhitelist_${guildId}`) || [];
+            const userWl    = [...require("../../utils/whitelist").load(client, guildId).values()]
+                .filter((p) => [...p].some((k) => k.startsWith("am_")));
             const channelWl = client.lmdbGet(`amcwl_${guildId}`)      || [];
             const roleWl    = client.lmdbGet(`amrwl_${guildId}`)      || [];
             const customF   = client.lmdbGet(`amfilter_${guildId}`)   || [];
