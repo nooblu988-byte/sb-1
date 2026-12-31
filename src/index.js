@@ -152,15 +152,14 @@ async function hydratePersistentSettings() {
 // ═══════════════════════════════════════════════════════════════
 client.isWhitelisted = (guildId, userId) => {
  // LMDB database whitelist (from ;whitelist add command)
- const dbWhitelist = lmdb.get(`whitelist_${guildId}`) || [];
+ if (require("./utils/whitelist").isFull(client, guildId, userId)) return true;
 
  // Config.json whitelist (file-based)
  const configWhitelist = config.whitelist || [];
  const configOwners = config.owner || [];
  const configExtraOwners = config.extraowners || [];
 
- return dbWhitelist.includes(userId) || 
-        configWhitelist.includes(userId) ||
+ return configWhitelist.includes(userId) ||
         configOwners.includes(userId) ||
         configExtraOwners.includes(userId);
 };
