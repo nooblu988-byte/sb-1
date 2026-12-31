@@ -55,8 +55,8 @@ class RateLimiter {
         // ─── BYPASS CHECKS ───
         if (this.config.bypassOwners && userId === message.guild.ownerId) return { limited: false, reason: null };
         if (this.config.bypassWhitelist) {
-            const wl = this.client._whitelistCache?.get(guildId);
-            if (wl?.has(userId)) return { limited: false, reason: null };
+            const wl = require("./whitelist").load(this.client, guildId);
+            if ([...(wl.get(userId) || [])].some((k) => !k.startsWith("am_"))) return { limited: false, reason: null };
         }
 
         // ─── GLOBAL CHECK ───
