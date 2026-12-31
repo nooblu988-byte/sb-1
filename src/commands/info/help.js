@@ -158,11 +158,10 @@ module.exports = {
                 .addTextDisplayComponents(
                     new TextDisplayBuilder().setContent(
                         `${client.emoji.arrow} \`${prefix}whitelist\`\n` +
-                        `${client.emoji.arrow} \`${prefix}whitelist add <@user>\`\n` +
-                        `${client.emoji.arrow} \`${prefix}whitelist remove <@user>\`\n` +
+                        `${client.emoji.arrow} \`${prefix}whitelist add <@user...>\`\n` +
+                        `${client.emoji.arrow} \`${prefix}whitelist remove <@user...>\`\n` +
                         `${client.emoji.arrow} \`${prefix}whitelist show\`\n` +
-                        `${client.emoji.arrow} \`${prefix}multiwhitelist add <@user1> <@user2> <@user3> ...\`\n` +
-                        `${client.emoji.arrow} \`${prefix}multiwhitelist remove <@user1> <@user2> <@user3> ...\``
+                        `${client.emoji.arrow} \`${prefix}whitelist reset\``
                     )
                 )
                 .addSeparatorComponents(sep())
@@ -207,12 +206,8 @@ module.exports = {
                 .addSeparatorComponents(thin())
                 .addTextDisplayComponents(
                     new TextDisplayBuilder().setContent(
-                        `${client.emoji.arrow} \`${prefix}amwhitelist add <@user>\`\n` +
-                        `${client.emoji.arrow} \`${prefix}amwhitelist remove <@user>\`\n` +
-                        `${client.emoji.arrow} \`${prefix}amwhitelist show\`\n` +
-                        `${client.emoji.arrow} \`${prefix}amwhitelist reset\`\n` +
-                        `${client.emoji.arrow} \`${prefix}ammultiwhitelist add <@user1> <@user2> ...\`\n` +
-                        `${client.emoji.arrow} \`${prefix}ammultiwhitelist remove <@user1> <@user2> ...\``
+                        `${client.emoji.arrow} \`${prefix}whitelist add <@user...>\` (select Automod permissions)\n` +
+                        `${client.emoji.arrow} \`${prefix}whitelist remove <@user...>\``
                     )
                 )
                 .addSeparatorComponents(sep())
