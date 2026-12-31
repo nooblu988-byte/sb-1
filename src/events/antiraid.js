@@ -69,10 +69,9 @@ module.exports = (client) => {
 
         
         if (member.id === member.guild.ownerId) return;
-        const whitelist = client.lmdbGet(`whitelist_${guildId}`) || [];
         const extra1    = client.lmdbGet(`ownerPermit1_${guildId}`);
         const extra2    = client.lmdbGet(`ownerPermit2_${guildId}`);
-        if (whitelist.includes(member.id)) return;
+        if (require("../utils/whitelist").has(client, guildId, member.id, "raid")) return;
         if (extra1 === member.id || extra2 === member.id) return;
 
         const canKick = me.permissions.has(PermissionFlagsBits.KickMembers);
@@ -123,8 +122,8 @@ module.exports = (client) => {
             // person inviting a brand-new bot right now — checked via a
             // quick audit-log lookup so it works instantly, without
             // depending on any other file's timing.
-            const authorizedBots = client.lmdbGet(`authorizedBots_${guildId}`) || [];
-            const botIsAuthorized = authorizedBots.includes(member.id);
+            const wl = require("../utils/whitelist");
+            const botIsAuthorized = wl.has(client, guildId, member.id, "raid");
 
             let inviterTrusted = false;
             if (!botIsAuthorized) {
@@ -137,7 +136,7 @@ module.exports = (client) => {
                     const inviterId = entry?.executor?.id || null;
                     inviterTrusted = !!inviterId && (
                         inviterId === member.guild.ownerId ||
-                        whitelist.includes(inviterId) ||
+                        wl.has(client, guildId, inviterId, "botadd") ||
                         extra1 === inviterId ||
                         extra2 === inviterId
                     );
