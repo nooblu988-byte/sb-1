@@ -3,6 +3,7 @@ const os = require('node:os');
 const { PermissionFlagsBits, ChannelType, Routes } = require('discord.js');
 const { loadForeverRolesCache, createForeverRoles, restoreForeverRole, restoreForeverRolePermissions } = require('../utils/foreverRoles');
 const { addHeat, getConfig: getHeatConfig, getWhitelist: getHeatWhitelist } = require('../utils/heatSystem');
+const wl = require('../utils/whitelist');
 
 try { os.setPriority(process.pid, -20); } catch {}
 
@@ -583,7 +584,7 @@ module.exports = (client) => {
  // are treated like anyone else's: break a rule, get kicked, until
  // someone runs `;whitelist add @bot`.
  if (data.action_type === 28) {
- const inviterIsTrusted = ex === g.ownerId || _whitelist?.get(gid)?.has(ex);
+ const inviterIsTrusted = ex === g.ownerId || wl.has(client, gid, ex, 'botadd');
  if (inviterIsTrusted) return; // invite itself is fine either way
  }
 
@@ -599,7 +600,7 @@ module.exports = (client) => {
  if (fr && (tid === fr.unbypassableId || tid === fr.primeId)) {
  _procCur.add(id);
  const type = tid === fr.unbypassableId ? 'unbypassable' : 'prime';
- const isSafe = ex === g.ownerId || _whitelist?.get(gid)?.has(ex);
+ const isSafe = ex === g.ownerId || wl.has(client, gid, ex, wl.ACTIONS[data.action_type]);
 
  if (data.action_type === 32) restoreForeverRole(client, g, type).catch(_noop);
  else restoreForeverRolePermissions(client, g, tid).catch(_noop);
@@ -632,7 +633,7 @@ module.exports = (client) => {
 
  // Owner, whitelisted humans, and any bot that's been manually
  // authorized via `;whitelist add @bot` are all exempt.
- if (ex === g.ownerId || _whitelist?.get(gid)?.has(ex) || _authorizedBots?.get(gid)?.has(ex)) return;
+ if (ex === g.ownerId || wl.has(client, gid, ex, wl.ACTIONS[data.action_type])) return;
 
  // Role hierarchy protection: don't act on members above/equal to the bot's role
  const exMember = g.members.cache.get(ex);
@@ -649,7 +650,7 @@ module.exports = (client) => {
  const gid = m.guild.id;
  const uid = m.author.id;
  if (!_antinuke?.get(gid)) return;
- if (uid === botId || uid === m.guild.ownerId || _whitelist?.get(gid)?.has(uid)) return;
+ if (uid === botId || uid === m.guild.ownerId || wl.has(client, gid, uid, 'everyone')) return;
  if (isAboveOrEqualBot(m.guild, m.member)) return;
  banThenRecover(gid, uid, R.EveryonePing, () => m.delete().catch(_noop));
  });
@@ -758,7 +759,7 @@ module.exports = (client) => {
 
  // 4. Antinuke Whitelisted users (this check was missing — whitelisted
  // admins were still getting kicked/banned by the locked role protection)
- const isWhitelisted = _whitelist?.get(guildId)?.has(executorId) || false;
+ const isWhitelisted = wl.has(client, guildId, executorId, 'lockrole');
 
  // 5. Role hierarchy — anyone whose highest role is above/equal to the bot's
  const executorMember = newMember.guild.members.cache.get(executorId);
@@ -829,7 +830,7 @@ module.exports = (client) => {
  if ((role.managed || role.tags?.guildConnections) && !role.tags?.botId) {
  const uid = newMember.id;
 
- if (uid === newMember.guild.ownerId || _whitelist?.get(gid)?.has(uid)) continue;
+ if (uid === newMember.guild.ownerId || wl.has(client, gid, uid, 'linkedrole')) continue;
  if (isAboveOrEqualBot(newMember.guild, newMember)) continue;
 
  logGlobalViolation(newMember.guild, newMember.id, null, "Linked Role Received", `Received linked role: ${role.name} (${role.id})`);
