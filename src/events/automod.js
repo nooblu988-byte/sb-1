@@ -119,8 +119,8 @@ module.exports = (client) => {
         const extra2 = client.lmdbGet(`ownerPermit2_${guildId}`);
         if (extra1 === userId || extra2 === userId) return;
 
-        const userWl = client.lmdbGet(`amwhitelist_${guildId}`) || [];
-        if (userWl.includes(userId)) return;
+        // Modules this user is whitelisted for are skipped below.
+        const exempt = new Set(require("../utils/whitelist").get(client, guildId, userId));
 
         const channelWl = client.lmdbGet(`amcwl_${guildId}`) || [];
         if (channelWl.includes(message.channel.id)) return;
@@ -141,7 +141,8 @@ module.exports = (client) => {
 
         if (!me?.permissions.has(PermissionFlagsBits.ManageMessages)) return;
 
-        const cfg        = getConfig(client, guildId);
+        const saved      = getConfig(client, guildId);
+        const cfg        = { ...saved, modules: Object.fromEntries(Object.entries(saved.modules).map(([k, v]) => [k, exempt.has(`am_${k}`) ? { ...v, enabled: false } : v])) };
         const content    = message.content || "";
         const lower      = content.toLowerCase();
         const normalized = normalizeLeet(content);
@@ -385,7 +386,7 @@ module.exports = (client) => {
         }
 
         const customFilter = client.lmdbGet(`amfilter_${guildId}`) || [];
-        if (customFilter.length > 0 && customFilter.some(w => lower.includes(w))) {
+        if (!exempt.has("am_customFilter") && customFilter.length > 0 && customFilter.some(w => lower.includes(w))) {
             return punish("customFilter", "Filtered Word Detected", "Your message contains a prohibited word.");
         }
     });
