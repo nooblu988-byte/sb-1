@@ -97,7 +97,8 @@ module.exports = {
         }
 
         if (sub === "status") {
-            const whitelist = client.lmdbGet(`whitelist_${guildId}`) || [];
+            const whitelist = [...require("../../utils/whitelist").load(client, guildId).values()]
+                .filter((p) => [...p].some((k) => !k.startsWith("am_")));
 
             let currentPage = "status";
 
