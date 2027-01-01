@@ -10,7 +10,7 @@ module.exports = (client) => {
     client.on("guildMemberAdd", (member) => {
         if (member.user.bot) return;
         const { guild } = member;
-        const { channels, emoji } = greet.get(client, guild.id);
+        const { channels } = greet.get(client, guild.id);
         if (!channels.length) return;
 
         const now = Date.now();
@@ -19,7 +19,7 @@ module.exports = (client) => {
         recent.set(guild.id, [...times, now]);
 
         for (const id of channels) {
-            guild.channels.cache.get(id)?.send(greet.build(guild, member.id, emoji))
+            guild.channels.cache.get(id)?.send(greet.build(client, guild, member.user))
                 .catch((err) => console.error(`[Greet] ${guild.id}/${id}: ${err.message}`));
         }
     });
