@@ -107,7 +107,7 @@ module.exports = {
                     .setAccentColor(isEnabled ? 0x57F287 : 0xFF0000)
                     .addTextDisplayComponents(
                         new TextDisplayBuilder().setContent(
-                            `## 🛡️ ${message.guild.name} — Security Status`
+                            `## ${client.emoji.shield} ${message.guild.name} — Security Status`
                         )
                     )
                     .addSeparatorComponents(sep())
@@ -177,7 +177,7 @@ module.exports = {
                     .setAccentColor(0x26272F)
                     .addTextDisplayComponents(
                         new TextDisplayBuilder().setContent(
-                            `## 🛡️ ${message.guild.name} — Security Status`
+                            `## ${client.emoji.shield} ${message.guild.name} — Security Status`
                         )
                     )
                     .addSeparatorComponents(sep())
