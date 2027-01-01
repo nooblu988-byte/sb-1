@@ -1,9 +1,13 @@
 const {
     ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize,
-    ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, ChannelType, MessageFlags, PermissionFlagsBits,
+    ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, StringSelectMenuBuilder, ChannelType, MessageFlags, PermissionFlagsBits,
 } = require("discord.js");
 const greet = require("../../utils/greetStore");
 const gw = require("../../utils/giveaway");
+
+// Emoji next to the "Greet Settings" title.
+const TITLE_EMOJI = "1467109435435388980";
+let titleEmoji;
 
 const text = (t) => new TextDisplayBuilder().setContent(t);
 const sep = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
@@ -56,13 +60,32 @@ module.exports = {
             return message.reply(card(`${client.emoji.tick} Greet emoji set to ${emoji}`));
         }
 
+        if (opt === "message") {
+            // Taken from the raw message so that line breaks are kept.
+            let template = message.content.replace(/^[\s\S]*?\bmessage\b[ \t]*/i, "").trim();
+            if (!template) {
+                return message.reply(card(
+                    `**Usage:** \`${prefix}greet message <your text>\` or \`${prefix}greet message reset\`\n` +
+                    "**You can use:** `{user}` `{username}` `{server}` `{count}` `{emoji}`\n" +
+                    `**Example:** \`${prefix}greet message Hey {user}, welcome to {server}! {emoji}\``
+                ));
+            }
+            if (template.length > 1500) return message.reply(card(`${client.emoji.cross} Keep the message under 1500 characters.`));
+            const reset = template.toLowerCase() === "reset";
+            template = reset ? greet.DEFAULT_MESSAGE : await gw.importEmojis(client, template);
+            greet.save(client, guild.id, reset ? { message: template } : { message: template, custom: template });
+            return message.reply(card(`${client.emoji.tick} ${reset ? "Default message selected" : "Greet message saved"}. Use \`${prefix}greet\` to preview it.`));
+        }
+
+        if (!titleEmoji) titleEmoji = await readEmoji(client, TITLE_EMOJI).catch(() => null);
+
         const live = () => greet.get(client, guild.id).channels.filter((id) => guild.channels.cache.has(id));
 
         const view = (open = true, note = "") => {
             const { emoji } = greet.get(client, guild.id);
             const channels = live();
             const box = new ContainerBuilder().setAccentColor(0x26272f)
-                .addTextDisplayComponents(text("## 👋 Greet Settings"))
+                .addTextDisplayComponents(text(`## ${titleEmoji || "👋"} Greet Settings`))
                 .addSeparatorComponents(sep())
                 .addTextDisplayComponents(text(
                     `${client.emoji.arrow} **Status:** ${channels.length ? "Enabled" : "Disabled"}\n` +
@@ -71,11 +94,11 @@ module.exports = {
                 ))
                 .addSeparatorComponents(sep())
                 .addTextDisplayComponents(text(
-                    `**Preview**\n**WELCOME TO ${guild.name}** <@${author.id}> you are ${guild.memberCount} ${emoji}`
+                    `**Preview**\n${greet.build(client, guild, author).content.slice(0, 900)}`
                 ))
                 .addSeparatorComponents(sep())
                 .addTextDisplayComponents(text(
-                    note || `-# Change the emoji: \`${prefix}greet emoji <emoji | reset>\` (Nitro emojis work)`
+                    note || `-# Custom message: \`${prefix}greet message <text | reset>\`\n-# Emoji: \`${prefix}greet emoji <emoji | reset>\` (Nitro emojis work)`
                 ));
             if (!open) return payload(box);
 
@@ -87,7 +110,18 @@ module.exports = {
                 .setMaxValues(5);
             if (channels.length) menu.setDefaultChannels(channels.slice(0, 5));
 
-            box.addActionRowComponents((row) => row.addComponents(menu))
+            const { message: active, custom } = greet.get(client, guild.id);
+            const isDefault = active === greet.DEFAULT_MESSAGE;
+            const styles = new StringSelectMenuBuilder()
+                .setCustomId("greet_style")
+                .setPlaceholder("Select greet message")
+                .addOptions({ label: "Default Message", value: "default", description: "WELCOME TO server @user you are count emoji", default: isDefault });
+            if (custom) {
+                styles.addOptions({ label: "My Custom Message", value: "custom", description: custom.replace(/\s+/g, " ").slice(0, 90), default: !isDefault });
+            }
+
+            box.addActionRowComponents((row) => row.addComponents(styles))
+                .addActionRowComponents((row) => row.addComponents(menu))
                 .addActionRowComponents((row) => row.addComponents(
                     new ButtonBuilder().setCustomId("greet_test").setLabel("Test").setStyle(ButtonStyle.Success).setDisabled(!channels.length),
                     new ButtonBuilder().setCustomId("greet_reset").setLabel("Reset Emoji").setStyle(ButtonStyle.Secondary),
@@ -105,6 +139,10 @@ module.exports = {
                 }
                 let note = "";
                 if (i.customId === "greet_channels") greet.save(client, guild.id, { channels: i.values });
+                if (i.customId === "greet_style") {
+                    const { custom } = greet.get(client, guild.id);
+                    greet.save(client, guild.id, { message: i.values[0] === "custom" && custom ? custom : greet.DEFAULT_MESSAGE });
+                }
                 if (i.customId === "greet_off") greet.save(client, guild.id, { channels: [] });
                 if (i.customId === "greet_reset") greet.save(client, guild.id, { emoji: greet.DEFAULT_EMOJI });
                 if (i.customId === "greet_test") {
@@ -112,7 +150,7 @@ module.exports = {
                     const failed = [];
                     for (const id of live()) {
                         await guild.channels.cache.get(id)
-                            .send(greet.build(guild, author.id, greet.get(client, guild.id).emoji))
+                            .send(greet.build(client, guild, author))
                             .catch(() => failed.push(`<#${id}>`));
                     }
                     note = failed.length
