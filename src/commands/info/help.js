@@ -382,8 +382,12 @@ module.exports = {
                 .addActionRowComponents((row) => row.addComponents(makeDropdown(cat)));
         };
 
+        const withFooter = (box) => box
+            .addSeparatorComponents(sep())
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent("-# Developed By | Nooblu.Exe"));
+
         const msg = await message.reply({
-            components: [buildHome()],
+            components: [withFooter(buildHome())],
             flags: MessageFlags.IsComponentsV2,
         });
 
@@ -401,15 +405,15 @@ module.exports = {
         collector.on("collect", async (i) => {
             try {
                 if (i.customId === "home") {
-                    return await i.update({ components: [buildHome()], flags: MessageFlags.IsComponentsV2 });
+                    return await i.update({ components: [withFooter(buildHome())], flags: MessageFlags.IsComponentsV2 });
                 }
 
                 if (i.customId === "list") {
-                    return await i.update({ components: [buildList()], flags: MessageFlags.IsComponentsV2 });
+                    return await i.update({ components: [withFooter(buildList())], flags: MessageFlags.IsComponentsV2 });
                 }
 
                 if (i.values?.[0]) {
-                    return await i.update({ components: [buildCategory(i.values[0])], flags: MessageFlags.IsComponentsV2 });
+                    return await i.update({ components: [withFooter(buildCategory(i.values[0]))], flags: MessageFlags.IsComponentsV2 });
                 }
             } catch (err) {
                 console.error("[Help Menu Error]", err);
