@@ -29,7 +29,7 @@ module.exports = {
 
         if (!opt) {
             return message.reply(card(
-                "## 🛡️ Whitelist Manager\n" +
+                `## ${client.emoji.shield} Whitelist Manager\n` +
                 `\`${prefix}whitelist add <@user...>\` — Choose permissions\n` +
                 `\`${prefix}whitelist remove <@user...>\` — Remove completely\n` +
                 `\`${prefix}whitelist show\` — View all whitelisted users\n` +
@@ -40,7 +40,7 @@ module.exports = {
 
         if (opt === "show") {
             const entries = [...wl.load(client, gid)];
-            if (!entries.length) return message.reply(card("## 🛡️ Whitelisted Users\n\nNo users are currently whitelisted."));
+            if (!entries.length) return message.reply(card(`## ${client.emoji.shield} Whitelisted Users\n\nNo users are currently whitelisted.`));
             let page = 0;
             const pages = Math.ceil(entries.length / 10);
             const view = (buttons = true) => {
@@ -49,7 +49,7 @@ module.exports = {
                     return `\`${page * 10 + i + 1}.\` <@${id}> — Antinuke \`${perms.size - am}/${wl.ANTINUKE.length}\` • Automod \`${am}/${wl.AUTOMOD.length}\``;
                 });
                 const box = new ContainerBuilder().setAccentColor(0x26272f)
-                    .addTextDisplayComponents(text(`## 🛡️ Whitelisted Users — ${entries.length}`))
+                    .addTextDisplayComponents(text(`## ${client.emoji.shield} Whitelisted Users — ${entries.length}`))
                     .addSeparatorComponents(sep())
                     .addTextDisplayComponents(text(lines.join("\n")))
                     .addSeparatorComponents(sep())
@@ -105,9 +105,9 @@ module.exports = {
 
         const view = (open = true) => {
             const have = current();
-            const lines = (list) => list.map(([k, label]) => `${have.has(k) ? client.emoji.enabled2 : client.emoji.disabled2} » ${label}`).join("\n");
+            const lines = (list) => list.map(([k, label]) => `${have.has(k) ? client.emoji.wl_on : client.emoji.wl_off} » ${label}`).join("\n");
             const box = new ContainerBuilder().setAccentColor(0x26272f)
-                .addTextDisplayComponents(text("## 🛡️ Whitelisted User Details"))
+                .addTextDisplayComponents(text(`## ${client.emoji.shield} Whitelisted User Details`))
                 .addSeparatorComponents(sep())
                 .addTextDisplayComponents(text(`**Antinuke Permissions:**\n${lines(wl.ANTINUKE)}`))
                 .addSeparatorComponents(sep())
