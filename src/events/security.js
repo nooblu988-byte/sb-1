@@ -160,13 +160,13 @@ module.exports = (client) => {
       .setAccentColor(0xFF0000)
       .addSectionComponents(
        new SectionBuilder()
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## 🛡️ Violation Log`))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${client.emoji.shield} Violation Log`))
         .setThumbnailAccessory(new ThumbnailBuilder().setURL(executorUser ? executorUser.displayAvatarURL({ size: 256 }) : client.user.displayAvatarURL({ size: 256 })))
       )
       .addSeparatorComponents(sep())
       .addTextDisplayComponents(
        new TextDisplayBuilder().setContent(
-        `### 🛡️ Violation Details\n` +
+        `### ${client.emoji.shield} Violation Details\n` +
         `> **Action Type:** \`${violationType}\`\n` +
         `> **Details:** ${details || "No additional details"}\n\n` +
         `### 👤 Actor & Target\n` +
